@@ -17,3 +17,6 @@ dependencies:
     path: ../../packages/domain
   postgres: 3.6.0
   relic: 1.2.0
+
+dev_dependencies:
+  test: ^1.26.0

@@ -15,6 +15,20 @@ final class ReviewsStore {
     await pool.execute('SELECT 1');
   }
 
+  Future<Json> mutationJson(ReviewId id, SessionUser actor) async {
+    final rows = await pool.execute(
+      Sql.named('''
+SELECT r.*, (SELECT count(*) FROM review_reports rr WHERE rr.review_id = r.id) AS report_count
+FROM reviews r WHERE r.id = @id'''),
+      parameters: {'id': id.value},
+    );
+    final row = rows.single.toColumnMap();
+    return storedReviewToDto(
+      row,
+      includeModeration: canModerateReviews(actor.role) || row['author_id'] == actor.id.value,
+    ).toJson();
+  }
+
   Future<ReviewPage> list({
     required SessionUser? viewer,
     required int limit,
@@ -59,10 +73,10 @@ LIMIT @limit OFFSET @offset'''),
     );
     return ReviewPage(
       rows.take(limit).map((row) {
-        final review = _fromRow(row.toColumnMap());
-        return reviewToDto(
-          review,
-          includeModeration: canModerateReviews(viewer?.role) || viewer?.id == review.authorId,
+        final data = row.toColumnMap();
+        return storedReviewToDto(
+          data,
+          includeModeration: canModerateReviews(viewer?.role) || viewer?.id.value == data['author_id'],
         );
       }).toList(),
       rows.length > limit ? offset + limit : null,
@@ -131,7 +145,9 @@ VALUES (@id, @device, @author, @title, @body, @rating, @status, @submitted, @sta
           Sql.named('SELECT reporter_id FROM review_reports WHERE review_id = @id'),
           parameters: {'id': id.value},
         );
-        final review = _fromRow(rows.single.toColumnMap(), {for (final row in reports) UserId(row[0]! as String)});
+        final review = storedReviewFromRow(rows.single.toColumnMap(), {
+          for (final row in reports) UserId(row[0]! as String),
+        });
         final result = change(review);
         if (result case Success<Review>(:final value)) {
           if (reportedBy != null) {
@@ -147,7 +163,8 @@ ON CONFLICT (review_id, reporter_id) DO NOTHING RETURNING reporter_id'''),
             Sql.named('''
 UPDATE reviews
 SET title = @title, body = @body, rating = @rating,
-    status = @status, status_at = @statusAt, rejection_reason = @reason
+    status = @status, status_at = @statusAt, rejection_reason = @reason,
+    version = version + 1
 WHERE id = @id'''),
             parameters: {
               'id': id.value,
@@ -165,21 +182,26 @@ WHERE id = @id'''),
         }
         return result;
       });
-
-  Review _fromRow(Map<String, Object?> row, [Set<UserId>? reporters]) => Review(
-    id: ReviewId(row['id']! as String),
-    deviceId: DeviceId(row['device_id']! as String),
-    authorId: UserId(row['author_id']! as String),
-    title: ReviewTitle.fromStored(row['title']! as String),
-    body: ReviewBody.fromStored(row['body']! as String),
-    rating: RatingValue.fromStored(row['rating']! as int),
-    status: statusFromWire(
-      row['status']! as String,
-      row['status_at']! as DateTime,
-      reason: row['rejection_reason'] as String?,
-      uniqueReportCount: reporters?.length ?? row['report_count'] as int?,
-    ),
-    submittedAt: row['submitted_at']! as DateTime,
-    reportedBy: reporters ?? const {},
-  );
 }
+
+ReviewDto storedReviewToDto(Map<String, Object?> row, {bool includeModeration = true}) => ReviewDto.fromJson({
+  ...reviewToJson(storedReviewFromRow(row), includeModeration: includeModeration),
+  'version': row['version']! as int,
+});
+
+Review storedReviewFromRow(Map<String, Object?> row, [Set<UserId>? reporters]) => Review(
+  id: ReviewId(row['id']! as String),
+  deviceId: DeviceId(row['device_id']! as String),
+  authorId: UserId(row['author_id']! as String),
+  title: ReviewTitle.fromStored(row['title']! as String),
+  body: ReviewBody.fromStored(row['body']! as String),
+  rating: RatingValue.fromStored(row['rating']! as int),
+  status: statusFromWire(
+    row['status']! as String,
+    row['status_at']! as DateTime,
+    reason: row['rejection_reason'] as String?,
+    uniqueReportCount: reporters?.length ?? row['report_count'] as int?,
+  ),
+  submittedAt: row['submitted_at']! as DateTime,
+  reportedBy: reporters ?? const {},
+);

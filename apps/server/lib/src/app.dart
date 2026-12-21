@@ -8,6 +8,7 @@ import 'package:relic/relic.dart' hide Result;
 
 import 'reviews.dart';
 import 'sessions.dart';
+import 'sync.dart';
 
 const _sessionCookie = 'device_guide_session';
 final _sessionTokenPattern = RegExp(r'^[a-zA-Z0-9_-]{32}$');
@@ -29,6 +30,8 @@ Handler buildHandler({
     ..patch('/api/reviews/:id', routes.editReview)
     ..post('/api/reviews/:id/report', routes.reportReview)
     ..post('/api/reviews/:id/moderation', routes.moderateReview)
+    ..get('/api/sync', routes.syncSnapshot)
+    ..post('/api/sync', routes.syncOperation)
     ..fallback = respondWith((_) => _problem(404, 'route_not_found'));
 
   return const Pipeline()
@@ -44,6 +47,24 @@ final class _Routes {
   final ReviewsStore reviews;
   final SessionsStore sessions;
   final bool secureCookie;
+
+  Future<Response> syncSnapshot(Request request) async {
+    final actor = (await _findSession(request, required: false))?.user;
+    return _json(200, await SyncStore(reviews.pool, reviews.now).snapshot(actor));
+  }
+
+  Future<Response> syncOperation(Request request) async {
+    final actor = (await _findSession(request, required: true))!.user;
+    final body = await _read(request, (json) => json);
+    try {
+      final reply = await SyncStore(reviews.pool, reviews.now).apply(actor, body);
+      return _json(reply.status, reply.body);
+    } on FormatException {
+      return _problem(400, 'invalid_request');
+    } on TypeError {
+      return _problem(400, 'invalid_request');
+    }
+  }
 
   Future<Response> health(Request request) async {
     await reviews.checkDatabase();
@@ -112,18 +133,18 @@ final class _Routes {
       final input = ReviewInput.fromJson(json);
       return (input, reviewCreationDeviceFromDto(input));
     });
-    return _mutationResponse(await reviews.create(actor, deviceId, input), actor, successCode: 201);
+    return _mutationResponse(await reviews.create(actor, deviceId, input), actor, reviews, successCode: 201);
   }
 
   Future<Response> editReview(Request request) async {
     final actor = (await _findSession(request, required: true))!.user;
     final input = await _read(request, ReviewInput.fromJson);
-    return _mutationResponse(await reviews.edit(actor, _id(request), input), actor);
+    return _mutationResponse(await reviews.edit(actor, _id(request), input), actor, reviews);
   }
 
   Future<Response> reportReview(Request request) async {
     final actor = (await _findSession(request, required: true))!.user;
-    return _mutationResponse(await reviews.report(actor, _id(request)), actor);
+    return _mutationResponse(await reviews.report(actor, _id(request)), actor, reviews);
   }
 
   Future<Response> moderateReview(Request request) async {
@@ -131,7 +152,7 @@ final class _Routes {
     if (!canModerateReviews(actor.role)) return _domainProblem(const ForbiddenReviewAction());
     final input = await _read(request, ModerationRequest.fromJson);
     try {
-      return _mutationResponse(await reviews.moderate(actor, _id(request), input), actor);
+      return await _mutationResponse(await reviews.moderate(actor, _id(request), input), actor, reviews);
     } on FormatException {
       return _problem(400, 'invalid_request');
     }
@@ -150,11 +171,13 @@ final class _Routes {
       '$_sessionCookie=$token; Path=/api; HttpOnly; SameSite=Lax; Max-Age=$maxAge${secureCookie ? '; Secure' : ''}';
 }
 
-Response _mutationResponse(Result<Review> result, SessionUser actor, {int successCode = 200}) => switch (result) {
-  Success(:final value) => _json(
-    successCode,
-    reviewToJson(value, includeModeration: canModerateReviews(actor.role) || actor.id == value.authorId),
-  ),
+Future<Response> _mutationResponse(
+  Result<Review> result,
+  SessionUser actor,
+  ReviewsStore store, {
+  int successCode = 200,
+}) async => switch (result) {
+  Success(:final value) => _json(successCode, await store.mutationJson(value.id, actor)),
   Failure(:final error) => _domainProblem(error),
 };
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:device_guide_server/src/app.dart';
+import 'package:device_guide_server/src/migrations.dart';
 import 'package:device_guide_server/src/reviews.dart';
 import 'package:device_guide_server/src/sessions.dart';
 import 'package:postgres/postgres.dart';
@@ -22,6 +23,8 @@ Future<void> main() async {
       password: _required(config, 'POSTGRES_PASSWORD'),
     ),
   ], settings: const PoolSettings(sslMode: SslMode.disable, maxConnectionCount: 8));
+
+  await migrateOfflineSchema(pool);
 
   DateTime now() => DateTime.now().toUtc();
   final handler = buildHandler(
