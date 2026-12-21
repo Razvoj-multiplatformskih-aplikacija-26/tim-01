@@ -101,6 +101,7 @@ final class ReviewDto {
     required this.status,
     required this.submittedAt,
     required this.statusAt,
+    this.version = 1,
     this.reason,
     this.uniqueReportCount,
   });
@@ -115,6 +116,7 @@ final class ReviewDto {
     status: json['status'] as String,
     submittedAt: DateTime.parse(json['submittedAt'] as String),
     statusAt: DateTime.parse(json['statusAt'] as String),
+    version: (json['version'] as int?) ?? 1,
     reason: json['reason'] as String?,
     uniqueReportCount: json['uniqueReportCount'] as int?,
   );
@@ -128,6 +130,7 @@ final class ReviewDto {
   final String status;
   final DateTime submittedAt;
   final DateTime statusAt;
+  final int version;
   final String? reason;
   final int? uniqueReportCount;
 
@@ -141,6 +144,7 @@ final class ReviewDto {
     'status': status,
     'submittedAt': submittedAt.toUtc().toIso8601String(),
     'statusAt': statusAt.toUtc().toIso8601String(),
+    'version': version,
     'reason': ?reason,
     'uniqueReportCount': ?uniqueReportCount,
   };

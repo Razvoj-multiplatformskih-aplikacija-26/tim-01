@@ -9,9 +9,10 @@ import 'package:http/http.dart' as http;
 export 'package:api_contract/api_contract.dart' show SessionResponse;
 
 final class ApiProblem implements Exception {
-  const ApiProblem(this.error);
+  const ApiProblem(this.error, {this.statusCode});
 
   final ApiError error;
+  final int? statusCode;
 
   DomainError get domainError => errorFromJson(error.toJson());
 }
@@ -24,7 +25,14 @@ final class ReviewApi {
   final String clientName;
   final Duration timeout;
   final http.Client _transport;
-  String? bearerToken;
+  String? _bearerToken;
+  var _sessionGeneration = 0;
+  String? get bearerToken => _bearerToken;
+  set bearerToken(String? value) {
+    _bearerToken = value;
+    _sessionGeneration++;
+  }
+
   void Function()? onSessionExpired;
 
   Future<SessionResponse> login(String email, String password) async {
@@ -35,6 +43,7 @@ final class ReviewApi {
       notifyExpiry: false,
       requestTimeout: const Duration(seconds: 20),
     );
+    _sessionGeneration++;
     return SessionResponse.fromJson(json);
   }
 
@@ -45,7 +54,14 @@ final class ReviewApi {
 
   Future<void> logout() async {
     await _send('DELETE', '/api/session', notifyExpiry: false);
+    _sessionGeneration++;
   }
+
+  /// Versioned, role-filtered snapshot for the local database.
+  Future<Json> syncSnapshot() => _send('GET', '/api/sync');
+
+  /// The caller persists operationId before sending and keeps it for retries.
+  Future<Json> sendSyncOperation(Json operation) => _send('POST', '/api/sync', body: operation);
 
   Future<ReviewPage> listReviews({required int offset, int limit = 50, String? query}) async {
     final json = await _send(
@@ -82,6 +98,7 @@ final class ReviewApi {
     final request = http.Request(method, requestUri);
     request.headers['Accept'] = 'application/json';
     final token = bearerToken;
+    final sessionGeneration = _sessionGeneration;
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -98,16 +115,31 @@ final class ReviewApi {
     }
 
     if (response.statusCode == 204) return {};
+    ApiProblem failure(ApiError error) {
+      if (notifyExpiry &&
+          error.code == 'session_expired' &&
+          bearerToken == token &&
+          _sessionGeneration == sessionGeneration) {
+        onSessionExpired?.call();
+      }
+      return ApiProblem(error, statusCode: response.statusCode);
+    }
+
+    ApiError invalidPayload() => ApiError(response.statusCode == 401 ? 'session_expired' : 'unknown_server_error');
     final Json payload;
     try {
       payload = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
     } on Object {
-      throw const ApiProblem(ApiError('unknown_server_error'));
+      throw failure(invalidPayload());
     }
     if (response.statusCode >= 200 && response.statusCode < 300) return payload;
-    final error = ApiError.fromJson(payload);
-    if (notifyExpiry && error.code == 'session_expired') onSessionExpired?.call();
-    throw ApiProblem(error);
+    final ApiError error;
+    try {
+      error = ApiError.fromJson(payload);
+    } on Object {
+      throw failure(invalidPayload());
+    }
+    throw failure(error);
   }
 }
 
