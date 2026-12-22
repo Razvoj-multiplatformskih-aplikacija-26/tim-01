@@ -1,0 +1,39 @@
+name: device_guide_export
+description: Native Android PDF export of a device guide through the system document picker.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+  flutter: '>=3.47.0'
+resolution: workspace
+
+dependencies:
+  domain:
+    path: ../../packages/domain
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: rs.raf.rma.device_guide_export
+        pluginClass: DeviceGuideExportPlugin
+      ios:
+        dartPluginClass: UnsupportedDeviceGuideExport
+      macos:
+        dartPluginClass: UnsupportedDeviceGuideExport
+      windows:
+        dartPluginClass: UnsupportedDeviceGuideExport
+      linux:
+        dartPluginClass: UnsupportedDeviceGuideExport
+      web:
+        pluginClass: DeviceGuideExportWeb
+        fileName: device_guide_export_web.dart

@@ -16,6 +16,7 @@ workspace:
   - packages/api_client
   - packages/client_ui
   - packages/offline_data
+  - plugins/device_guide_export
 
 dev_dependencies:
   flutter_lints: 6.0.0
