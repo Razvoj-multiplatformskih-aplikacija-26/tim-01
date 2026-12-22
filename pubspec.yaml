@@ -15,6 +15,7 @@ workspace:
   - packages/api_mapping
   - packages/api_client
   - packages/client_ui
+  - packages/offline_data
 
 dev_dependencies:
   flutter_lints: 6.0.0
