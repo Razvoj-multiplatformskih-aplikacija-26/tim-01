@@ -8,6 +8,16 @@ environment:
 resolution: workspace
 
 dependencies:
+  api_client:
+    path: ../../packages/api_client
+  offline_data:
+    path: ../../packages/offline_data
+  device_guide_export:
+    path: ../../plugins/device_guide_export
+  drift: ^2.36.0
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  sqlite3: ^3.0.0
   client_ui:
     path: ../../packages/client_ui
   blocs:

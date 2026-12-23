@@ -1,5 +1,17 @@
 part of 'review_bloc.dart';
 
+final class _LocalReviewStreamFailed extends ReviewEvent {
+  const _LocalReviewStreamFailed();
+}
+
+final class _LocalReviewsChanged extends ReviewEvent {
+  const _LocalReviewsChanged(this.reviews);
+  final List<Review> reviews;
+
+  @override
+  List<Object?> get props => [reviews];
+}
+
 sealed class ReviewEvent extends Equatable {
   const ReviewEvent();
 

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$SkipBrowser)
 
 $ErrorActionPreference = 'Stop'
 
@@ -19,7 +19,8 @@ try {
   $dartSources = @(
     'apps/mobile/lib', 'apps/mobile/test',
     'apps/backoffice/lib', 'apps/backoffice/test',
-    'apps/server/bin', 'apps/server/lib', 'apps/server/tool'
+    'apps/server/bin', 'apps/server/lib', 'apps/server/tool', 'apps/server/test',
+    'plugins/device_guide_export/lib', 'plugins/device_guide_export/test'
   )
   $dartSources += Get-ChildItem -Directory 'packages' | ForEach-Object {
     foreach ($subdirectory in 'lib', 'test') {
@@ -41,6 +42,32 @@ try {
 
   & dart test packages/api_client
   if ($LASTEXITCODE -ne 0) { throw 'Testovi HTTP klijenta nisu uspeli.' }
+
+  & dart test apps/server/test
+  if ($LASTEXITCODE -ne 0) { throw 'Testovi servera nisu uspeli.' }
+
+  Push-Location 'packages\offline_data'
+  try {
+    # dart run activates SQLite native asset hooks for the package test runner.
+    & dart run test
+    if ($LASTEXITCODE -ne 0) { throw 'Testovi lokalne baze i sinhronizacije nisu uspeli.' }
+  } finally { Pop-Location }
+
+  if (-not $SkipBrowser) {
+    foreach ($package in 'domain', 'blocs', 'api_client') {
+      Push-Location (Join-Path 'packages' $package)
+      try {
+        & dart test --platform chrome
+        if ($LASTEXITCODE -ne 0) { throw "Browser testovi paketa $package nisu uspeli." }
+      } finally { Pop-Location }
+    }
+  }
+
+  Push-Location 'plugins\device_guide_export'
+  try {
+    & $flutter.Source test
+    if ($LASTEXITCODE -ne 0) { throw 'Testovi native plugin ugovora nisu uspeli.' }
+  } finally { Pop-Location }
 
   Push-Location 'packages\client_ui'
   try {

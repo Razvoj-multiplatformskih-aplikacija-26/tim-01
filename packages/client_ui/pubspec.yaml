@@ -4,6 +4,7 @@ resolution: workspace
 environment:
   sdk: ^3.13.0
 dependencies:
+  crypto: ^3.0.7
   api_client:
     path: ../api_client
   api_mapping:

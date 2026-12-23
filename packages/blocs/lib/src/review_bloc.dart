@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 import 'package:domain/domain.dart';
 import 'package:equatable/equatable.dart';
@@ -26,6 +28,32 @@ final class ReviewBloc extends Bloc<ReviewEvent, ReviewState> {
     on<ReviewRepublished>(_onReviewRepublished);
     on<ReviewArchivedByEditor>(_onReviewArchived);
     on<ReviewFailureDemoRequested>(_onFailureDemoRequested);
+    on<_LocalReviewsChanged>((event, emit) {
+      _localRevision++;
+      if (event.reviews.isEmpty) {
+        emit(const ReviewsEmpty());
+      } else {
+        emit(ReviewsReady(reviews: event.reviews, revision: ++_revision));
+      }
+    });
+    on<_LocalReviewStreamFailed>((event, emit) {
+      if (state is ReviewsReady) {
+        _emitActionError(emit, const ServerUnavailable());
+      } else {
+        emit(const ReviewsFailure(debugMessage: 'Lokalni podaci trenutno nisu dostupni.'));
+      }
+    });
+    final local = _repository;
+    if (local is OfflineReviewStore) {
+      _localSubscription = local.watchReviews().listen(
+        (reviews) {
+          if (!isClosed) add(_LocalReviewsChanged(reviews));
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!isClosed) add(const _LocalReviewStreamFailed());
+        },
+      );
+    }
   }
 
   final ReviewRepository _repository;
@@ -33,12 +61,22 @@ final class ReviewBloc extends Bloc<ReviewEvent, ReviewState> {
   final DateTime Function() _clock;
   final RequestFailureController? _failureController;
   int _revision = 0;
+  int _localRevision = 0;
+  StreamSubscription<List<Review>>? _localSubscription;
+
+  @override
+  Future<void> close() async {
+    await _localSubscription?.cancel();
+    return super.close();
+  }
 
   bool get canSimulateFailure => _failureController != null;
 
   bool get canEditReviews => _repository is ReviewEditingRepository;
 
   Future<void> _onReviewsRequested(ReviewsRequested event, Emitter<ReviewState> emit) async {
+    final local = _repository;
+    if (local is OfflineReviewStore) unawaited(local.sync(force: true));
     await _load(emit);
   }
 
@@ -170,9 +208,31 @@ final class ReviewBloc extends Bloc<ReviewEvent, ReviewState> {
   }
 
   Future<void> _load(Emitter<ReviewState> emit, {ReviewAction? lastAction, DomainError? actionError}) async {
+    final localRevision = _localRevision;
     emit(const ReviewsLoading());
     try {
       final reviews = await _repository.loadReviews();
+      // A stream update can overtake an already-running local read. Keep the
+      // newest observed rows and attach only the mutation's acknowledgement.
+      if (_repository is OfflineReviewStore && localRevision != _localRevision) {
+        if (lastAction != null || actionError != null) {
+          final current = state;
+          if (current is ReviewsReady) {
+            emit(
+              current.copyWith(
+                lastAction: lastAction,
+                actionError: actionError,
+                clearLastAction: lastAction == null,
+                clearActionError: actionError == null,
+                revision: ++_revision,
+              ),
+            );
+          } else if (current is ReviewsEmpty) {
+            emit(ReviewsEmpty(lastAction: lastAction, actionError: actionError));
+          }
+        }
+        return;
+      }
       if (reviews.isEmpty) {
         emit(ReviewsEmpty(lastAction: lastAction, actionError: actionError));
       } else {

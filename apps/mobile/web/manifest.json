@@ -1,0 +1,11 @@
+{
+  "name": "Vodič za uređaje",
+  "short_name": "Vodič",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "description": "Online vodič za uređaje.",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false
+}

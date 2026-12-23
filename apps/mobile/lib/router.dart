@@ -7,6 +7,7 @@ import 'presentation/home_shell.dart';
 import 'presentation/review_detail_screen.dart';
 import 'presentation/review_form_screen.dart';
 import 'presentation/reviews_screen.dart';
+import 'presentation/sync_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -15,6 +16,7 @@ GoRouter createMobileRouter() {
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
     routes: [
+      GoRoute(path: '/sync', builder: (context, state) => const SyncScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => HomeShell(navigationShell: navigationShell),
         branches: [

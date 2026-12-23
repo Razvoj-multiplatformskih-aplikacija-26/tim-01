@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import 'app_text.dart';
 import 'review_card.dart';
+import 'offline_scope.dart';
 
 final class ReviewsScreen extends StatelessWidget {
   const ReviewsScreen({super.key});
@@ -16,6 +17,7 @@ final class ReviewsScreen extends StatelessWidget {
     final viewer = context.watch<ReviewViewer>();
     final bloc = context.read<ReviewBloc>();
     final demo = bloc.canSimulateFailure;
+    final local = OfflineScope.of(context) != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Recenzije'),
@@ -38,6 +40,8 @@ final class ReviewsScreen extends StatelessWidget {
         listener: (context, state) {
           final message = switch ((state.actionError, state.lastAction)) {
             (final error?, _) => domainErrorMessage(error),
+            (_, ReviewAction.submitted || ReviewAction.edited) when local =>
+              'Recenzija je sačuvana na uređaju. Status slanja je prikazan uz recenziju.',
             (_, final action?) => reviewActionMessage(action),
             _ => null,
           };
@@ -64,10 +68,13 @@ final class ReviewsScreen extends StatelessWidget {
                 );
               }
               final review = reviews[demo ? index - 1 : index];
-              return ReviewCard(
+              return Column(
                 key: ValueKey(review.id.value),
-                review: review,
-                onTap: () => context.push('/reviews/${review.id.value}'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ReviewCard(review: review, onTap: () => context.push('/reviews/${review.id.value}')),
+                  PendingReviewLabel(id: review.id),
+                ],
               );
             },
           ),

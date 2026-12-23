@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../data/demo_devices.dart';
 import 'app_text.dart';
+import 'offline_scope.dart';
 
 final class ReviewFormScreen extends StatefulWidget {
   const ReviewFormScreen({this.editReviewId, super.key});
@@ -24,6 +25,51 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
   Review? _reviewToEdit;
   var _saving = false;
   String? _saveError;
+  OfflineReviewStore? _store;
+  var _draftRequested = false;
+  var _formEdited = false;
+  ReviewDraft? _loadedDraft;
+
+  String get _draftId => widget.editReviewId?.value ?? 'new';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _store = OfflineScope.of(context);
+    if (!_draftRequested && _store != null) {
+      _draftRequested = true;
+      _restoreDraft();
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    try {
+      final draft = await _store?.loadDraft(_draftId);
+      if (!mounted || draft == null || _formEdited) return;
+      setState(() {
+        _loadedDraft = draft;
+        _title.text = draft.title;
+        _body.text = draft.body;
+        _deviceId = draft.deviceId;
+        _rating = draft.rating;
+      });
+    } on Object {
+      if (mounted) setState(() => _saveError = 'Nacrt nije mogao da se učita. Pokušajte ponovo.');
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    try {
+      await _store?.saveDraft(
+        ReviewDraft(id: _draftId, deviceId: _deviceId, title: _title.text, body: _body.text, rating: _rating ?? 5),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nacrt je sačuvan na ovom uređaju.')));
+      }
+    } on Object {
+      if (mounted) setState(() => _saveError = 'Nacrt nije sačuvan. Pokušajte ponovo.');
+    }
+  }
 
   bool get _isEditing => widget.editReviewId != null;
 
@@ -60,6 +106,11 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
           _body.text = review.body.value;
           _deviceId = review.deviceId;
           _rating = RatingValue.fromInt(review.rating.value).valueOrNull?.value;
+          if (_loadedDraft case final draft?) {
+            _title.text = draft.title;
+            _body.text = draft.body;
+            _rating = draft.rating;
+          }
           break;
         }
       }
@@ -77,11 +128,25 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(_isEditing ? 'Izmeni recenziju' : 'Nova recenzija')),
       body: BlocListener<ReviewBloc, ReviewState>(
-        listener: (context, state) {
+        listener: (context, state) async {
           if (!_saving) return;
           final completedAction = _isEditing ? ReviewAction.edited : ReviewAction.submitted;
           if (state.lastAction == completedAction) {
-            Navigator.pop(context);
+            // The mutation is already durable. A draft cleanup failure must
+            // never leave the form waiting or invite a second submission.
+            _saving = false;
+            try {
+              await _store?.deleteDraft(_draftId);
+            } on Object {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Recenzija je sačuvana, ali nacrt nije mogao da se ukloni. Nemojte ga slati ponovo.'),
+                  ),
+                );
+              }
+            }
+            if (context.mounted) Navigator.pop(context);
             return;
           }
           final error = state.actionError;
@@ -98,6 +163,7 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
             children: [
               if (!_isEditing) ...[
                 DropdownButtonFormField<DeviceId>(
+                  key: ValueKey(_deviceId),
                   initialValue: _deviceId,
                   decoration: const InputDecoration(labelText: 'Uređaj'),
                   items: [
@@ -106,13 +172,19 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
                   onChanged: _saving
                       ? null
                       : (value) {
-                          if (value != null) setState(() => _deviceId = value);
+                          if (value != null) {
+                            setState(() {
+                              _formEdited = true;
+                              _deviceId = value;
+                            });
+                          }
                         },
                 ),
                 const SizedBox(height: 16),
               ],
               TextFormField(
                 controller: _title,
+                onChanged: (_) => _formEdited = true,
                 readOnly: _saving,
                 maxLength: ReviewTitle.maximumLength,
                 decoration: const InputDecoration(labelText: 'Naslov'),
@@ -121,6 +193,7 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _body,
+                onChanged: (_) => _formEdited = true,
                 readOnly: _saving,
                 minLines: 5,
                 maxLines: 8,
@@ -130,6 +203,7 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
+                key: ValueKey(_rating),
                 initialValue: _rating,
                 decoration: const InputDecoration(labelText: 'Ocena'),
                 validator: (rating) => rating == null ? 'Izaberite ocenu.' : null,
@@ -140,10 +214,24 @@ final class _ReviewFormScreenState extends State<ReviewFormScreen> {
                 onChanged: _saving
                     ? null
                     : (value) {
-                        if (value != null) setState(() => _rating = value);
+                        if (value != null) {
+                          setState(() {
+                            _formEdited = true;
+                            _rating = value;
+                          });
+                        }
                       },
               ),
               const SizedBox(height: 24),
+              if (_store != null) ...[
+                const Text('Nacrt ostaje na ovom uređaju. „Pošalji na proveru“ čuva recenziju u redu i bez mreže.'),
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _saveDraft,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Sačuvaj nacrt'),
+                ),
+                const SizedBox(height: 12),
+              ],
               if (_saveError case final message?) ...[
                 Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 const SizedBox(height: 12),

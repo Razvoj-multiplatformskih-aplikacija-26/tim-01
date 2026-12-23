@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:blocs/blocs.dart';
 import 'package:domain/domain.dart';
 import 'package:test/test.dart';
@@ -35,6 +37,29 @@ void main() {
 
     expect(await states, [const ReviewsLoading(), isA<ReviewsReady>()]);
     await bloc.close();
+  });
+
+  test('a late local read cannot overwrite a newer database stream update', () async {
+    final repository = _StreamingRepository([seedReview()]);
+    final delayed = Completer<List<Review>>();
+    repository.delayedLoad = delayed;
+    final bloc = createBloc(repository);
+    try {
+      final loading = bloc.stream.firstWhere((state) => state is ReviewsLoading);
+      bloc.add(const ReviewsRequested());
+      await loading;
+      final updated = seedReview().copyWith(title: ReviewTitle.parse('Novija verzija iz baze').valueOrNull!);
+      final ready = bloc.stream.firstWhere((state) => state is ReviewsReady);
+      repository.updates.add([updated]);
+      await ready;
+      delayed.complete([]);
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state, isA<ReviewsReady>());
+      expect((bloc.state as ReviewsReady).reviews.single.title.value, 'Novija verzija iz baze');
+    } finally {
+      await bloc.close();
+      await repository.updates.close();
+    }
   });
 
   test('empty repository emits loading and empty states', () async {
@@ -115,6 +140,47 @@ void main() {
     expect(repository.reviews, hasLength(1));
     await bloc.close();
   });
+}
+
+final class _StreamingRepository extends _FakeRepository implements OfflineReviewStore {
+  _StreamingRepository(super.seed);
+  final updates = StreamController<List<Review>>.broadcast();
+  Completer<List<Review>>? delayedLoad;
+
+  @override
+  Future<List<Review>> loadReviews() => delayedLoad?.future ?? super.loadReviews();
+  @override
+  Stream<List<Review>> watchReviews() => updates.stream;
+  @override
+  Stream<Review?> watchReview(ReviewId id) =>
+      updates.stream.map((rows) => rows.where((row) => row.id == id).firstOrNull);
+  @override
+  Stream<ReviewSyncState> watchSyncState() => Stream.value(const ReviewSyncState());
+  @override
+  Stream<Set<String>> watchFavoriteIds() => Stream.value(const {});
+  @override
+  Future<void> sync({bool force = false}) async {}
+  @override
+  Future<Result<Review>> editReview({
+    required ReviewId id,
+    required String title,
+    required String body,
+    required int rating,
+  }) async => const Failure(ReviewActionNotAllowed());
+  @override
+  Future<void> setFavorite(DeviceId id, bool selected) async {}
+  @override
+  Future<void> saveDraft(ReviewDraft draft) async {}
+  @override
+  Future<ReviewDraft?> loadDraft(String id) async => null;
+  @override
+  Future<void> deleteDraft(String id) async {}
+  @override
+  Future<void> dismissRejection(String operationId) async {}
+  @override
+  Future<void> clearPrivateCache() async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 final class _FakeRepository implements ReviewRepository, RequestFailureController {

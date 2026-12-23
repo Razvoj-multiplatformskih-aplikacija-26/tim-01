@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'app_text.dart';
+import 'offline_scope.dart';
 
 final class ReviewDetailScreen extends StatelessWidget {
   const ReviewDetailScreen({required this.reviewId, super.key});
@@ -15,6 +16,7 @@ final class ReviewDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final viewer = context.watch<ReviewViewer>();
     final bloc = context.read<ReviewBloc>();
+    final store = OfflineScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Detalj recenzije')),
       body: BlocBuilder<ReviewBloc, ReviewState>(
@@ -55,6 +57,7 @@ final class ReviewDetailScreen extends StatelessWidget {
               Text(review.title.value, style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text('Status: ${reviewStatusLabel(review.status)}'),
+              PendingReviewLabel(id: review.id),
               Text('Ocena: ${review.rating.value}/5'),
               const Divider(height: 32),
               Text(review.body.value, style: Theme.of(context).textTheme.bodyLarge),
@@ -72,10 +75,17 @@ final class ReviewDetailScreen extends StatelessWidget {
               ],
               if (bloc.canEditReviews && canEditOwnPendingReview(review, viewer.id, viewer.role)) ...[
                 const SizedBox(height: 24),
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/reviews/${review.id.value}/edit'),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Izmeni recenziju'),
+                StreamBuilder<ReviewSyncState>(
+                  stream: store?.watchSyncState(),
+                  builder: (context, snapshot) => OutlinedButton.icon(
+                    onPressed: snapshot.data?.isPending(review.id) == true
+                        ? null
+                        : () => context.push('/reviews/${review.id.value}/edit'),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: Text(
+                      snapshot.data?.isPending(review.id) == true ? 'Izmena čeka slanje' : 'Izmeni recenziju',
+                    ),
+                  ),
                 ),
               ],
             ],

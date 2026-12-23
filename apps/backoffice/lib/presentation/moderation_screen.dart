@@ -422,6 +422,7 @@ final class _FailureView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(message ?? 'Podaci trenutno ne mogu da se učitaju.'),
+          const Text('Backoffice zahteva vezu sa serverom. Proverite mrežu i pokušajte ponovo.'),
           const SizedBox(height: 12),
           FilledButton(onPressed: onRetry, child: const Text('Pokušaj ponovo')),
         ],
