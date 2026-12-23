@@ -2,7 +2,15 @@
 
 Vodič za uređaje je multiplatformska informativna aplikacija za Dyson uređaje. Korisnici mogu da pregledaju katalog, popune upitnik i dobiju personalizovane preporuke, uporede modele, pročitaju vesti i pogledaju video-uputstva za korišćenje i održavanje. Aplikacija ne obrađuje kupovinu i plaćanje; zainteresovani korisnici mogu da pošalju upit za cenu putem Instagrama.
 
-**Trenutni obim KT2:** implementirani su lokalni katalog uređaja, recenzije sa serverskim upisom i moderacijom, korisničke uloge i trajne sesije na Androidu, Windowsu i vebu. Opis teme uključuje i planirane naredne funkcionalnosti: upitnik, preporuke, poređenja, vesti, video-uputstva, omiljene uređaje, trajne offline nacrte i sinhronizaciju, uređivanje kataloga i javni Jaspr veb.
+**Trenutni obim KT3:** Android čita recenzije i detalje iz lokalne SQLite baze preko drift tokova, čuva nacrte i omiljene uređaje i ima trajni red za slanje recenzija, izmena i omiljenih uređaja. Server sprečava duple efekte i odlučuje o sukobima verzija; odbijanja ostaju vidljiva u aplikaciji. Sopstveni Kotlin plugin čuva PDF vodič kroz Android sistemski dijalog. Backoffice na Windowsu i vebu ostaje online.
+
+**Zašto mobilni klijent radi bez mreže:** korisnik u prodavnici ili na putu može ostati bez interneta nekoliko minuta ili sati, a tada mora da vidi poslednje preuzete recenzije i njihove detalje, sačuva omiljeni uređaj i nacrt i pripremi svoju novu recenziju ili izmenu. Isti nalog može koristiti više telefona, dok urednik istovremeno menja stanje iste recenzije iz backoffice-a. Zato čuvamo lokalni pregled i red namera na Androidu. Backoffice nismo izabrali za offline rad jer urednik za moderaciju i prijave treba sveže serversko stanje; pri neuspelom zahtevu dobija jasnu poruku da je veza potrebna.
+
+Izbor offline klijenta, pravila sinhronizacije, oporavak i koraci za odbranu opisani su u [KT3.md](KT3.md). Upitnik, preporuke, poređenja, vesti, video-uputstva, uređivanje kataloga i javni Jaspr veb ostaju naredne funkcionalnosti.
+
+[KT3_PROVERA.md](KT3_PROVERA.md) povezuje svaku bodovnu stavku sa kodom, regresionim testovima i postupkom demonstracije; uključuje rezultate detaljne revizije i uslove usmene odbrane.
+
+[PLAN_KOMITOVA_KT3.md](PLAN_KOMITOVA_KT3.md) beleži ostvarenu podelu commitova, spajanje prvobitnih stavki 5–7 i poreklo arhiviranog ZIP paketa.
 
 ## Tim
 
@@ -73,6 +81,9 @@ packages/
   api_mapping/  prevod između ugovora i domena
   api_client/   zajednička HTTP implementacija
   client_ui/    prijava i čuvanje sesije
+  offline_data/ drift baza, trajni red i sinhronizacija kroz domenski port
+plugins/
+  device_guide_export/ sopstveni Android PDF plugin i fallback ostalih platformi
 tool/
   generate_platforms.ps1
   verify.ps1
@@ -82,9 +93,11 @@ U KT2 oba Flutter klijenta rade nad istim Relic serverom i PostgreSQL bazom. Mob
 
 `packages/api_contract` definiše JSON zahteve, odgovore i greške. `packages/api_mapping` prevodi između ugovora i domena. `packages/api_client` sadrži isti HTTP klijent za Android, Windows i Chrome. `packages/client_ui` obezbeđuje ekrane za prijavu i port za čuvanje sesije.
 
-### Pokretanje KT2 iz čistog klona
+### Pokretanje KT3 iz čistog klona
 
-Potrebni su Flutter 3.47 ili noviji sa Dart 3.13 ili novijim, pokrenut Docker Desktop u Linux režimu i Android emulator. U Android Studio SDK Manageru instalirati Android SDK Platform 36 (i viši ako ga koristi Flutter), NDK 30.0.16248370 i CMake 4.1.2. Gradle koristi JDK 17 ili noviji, kao što je JDK koji dolazi sa Android Studijom. Za Windows backoffice su potrebne Visual Studio alatke za razvoj desktop aplikacija u C++ i C++ ATL. Flutter na Windowsu koristi simboličke linkove za plugine. Ako prikaže poruku o njima, uključiti Developer Mode u Windows Settings.
+Potrebni su Flutter 3.47 ili noviji sa Dart 3.13 ili novijim, pokrenut Docker Desktop u Linux režimu i Android emulator. U Android Studio SDK Manageru instalirati Android SDK Platform 36 (i viši ako ga koristi Flutter), NDK 30.0.16248370 i CMake 3.22.1. Gradle koristi JDK 17 ili noviji, kao što je JDK koji dolazi sa Android Studijom. Za Windows backoffice su potrebne Visual Studio alatke za razvoj desktop aplikacija u C++ i C++ ATL. Flutter na Windowsu koristi simboličke linkove za plugine. Ako prikaže poruku o njima, uključiti Developer Mode u Windows Settings.
+
+Za Android debug APK iz korena služi `.\tool\build_android.ps1`. Na ovom računaru skripta prosleđuje postojeći Windows pouzdani Avast CA u privremeni Gradle truststore; ne menja sistemske sertifikate i ne isključuje TLS proveru. Za isti problem pri Docker build-u postoji [Compose helper](apps/server/README.md).
 
 U korenu repozitorijuma pokrenuti:
 
